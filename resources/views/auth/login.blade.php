@@ -122,6 +122,13 @@
                     </p>
                 </div>
 
+                {{-- Success message --}}
+                @if (session('success'))
+                    <div class="mb-6 rounded-lg border border-emerald-400/30 bg-emerald-500/10 p-4 text-sm text-emerald-300">
+                        {{ session('success') }}
+                    </div>
+                @endif
+
                 {{-- Validation errors --}}
                 @if ($errors->any())
                     <div class="mb-6 rounded-lg border border-red-400/30 bg-red-500/10 p-4 text-sm text-red-300">
@@ -168,6 +175,16 @@
                             placeholder="Masukkan password"
                             class="w-full rounded-lg border border-white/20 bg-white/5 px-4 py-3.5 text-white outline-none transition placeholder:text-slate-500 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20"
                         >
+
+                        {{-- Forgot password link --}}
+                        <div class="mt-3 flex justify-end">
+                            <a
+                                href="{{ route('password.request') }}"
+                                class="cursor-pointer text-sm font-semibold text-emerald-400 transition hover:text-emerald-300 hover:underline"
+                            >
+                                Lupa Password?
+                            </a>
+                        </div>
                     </div>
 
                     {{-- Submit --}}

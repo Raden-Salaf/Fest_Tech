@@ -10,6 +10,7 @@ use App\Http\Controllers\CommitteeController;
 
 // Controller autentikasi.
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\PasswordResetController;
 
 // Controller pendaftaran kompetisi.
 use App\Http\Controllers\CompetitionRegistrationController;
@@ -88,6 +89,30 @@ Route::get('/login', [AuthController::class, 'showLogin'])
 // Memproses login.
 Route::post('/login', [AuthController::class, 'login'])
     ->name('login.store');
+
+// Menampilkan halaman lupa password.
+Route::get('/forgot-password', [
+    PasswordResetController::class,
+    'showLinkRequestForm',
+])->middleware('guest')->name('password.request');
+
+// Memproses permintaan tautan reset password.
+Route::post('/forgot-password', [
+    PasswordResetController::class,
+    'sendResetLinkEmail',
+])->middleware('guest')->name('password.email');
+
+// Menampilkan halaman pengisian password baru.
+Route::get('/reset-password/{token}', [
+    PasswordResetController::class,
+    'showResetForm',
+])->middleware('guest')->name('password.reset');
+
+// Memproses perubahan password.
+Route::post('/reset-password', [
+    PasswordResetController::class,
+    'reset',
+])->middleware('guest')->name('password.update');
 
 // Menampilkan halaman registrasi akun.
 Route::get('/register', [AuthController::class, 'showRegister'])
@@ -365,13 +390,6 @@ Route::middleware(['auth', 'role:admin'])
             ParticipantController::class,
             'proof',
         ])->name('participants.submissions.proof');
-
-        /*
-         * PREVIEW DAN DOWNLOAD FILE PENDAFTARAN PESERTA
-         *
-         * Kedua route ini menggunakan middleware admin dari group utama.
-         * Parameter registration membatasi file pada pendaftaran tertentu.
-         */
 
         // Menampilkan preview file jawaban formulir pendaftaran.
         Route::get('/participants/{registration}/answers/{answer}/preview', [
