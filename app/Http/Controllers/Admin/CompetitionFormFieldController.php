@@ -24,6 +24,27 @@ class CompetitionFormFieldController extends Controller
         'select',
         'radio',
         'checkbox',
+        'file',
+    ];
+
+    /**
+     * Ekstensi file yang boleh dipilih admin.
+     */
+    private const ALLOWED_FILE_TYPES = [
+        'pdf',
+        'jpg',
+        'jpeg',
+        'png',
+        'gif',
+        'webp',
+        'doc',
+        'docx',
+        'xls',
+        'xlsx',
+        'ppt',
+        'pptx',
+        'zip',
+        'rar',
     ];
 
     /**
@@ -48,10 +69,12 @@ class CompetitionFormFieldController extends Controller
     public function create(Competition $competition)
     {
         $fieldTypes = self::FIELD_TYPES;
+        $allowedFileTypes = self::ALLOWED_FILE_TYPES;
 
         return view('admin.competitions.fields.create', compact(
             'competition',
-            'fieldTypes'
+            'fieldTypes',
+            'allowedFileTypes'
         ));
     }
 
@@ -62,16 +85,22 @@ class CompetitionFormFieldController extends Controller
     {
         $validated = $this->validateField($request, $competition);
 
-        $options = $this->normalizeOptions(
-            $validated['options'] ?? null
-        );
-
         $competition->formFields()->create([
             'label' => $validated['label'],
             'name' => $validated['name'],
             'type' => $validated['type'],
             'placeholder' => $validated['placeholder'] ?? null,
-            'options' => $options,
+
+            'options' => $this->normalizeOptions(
+                $validated['options'] ?? null
+            ),
+
+            'allowed_file_types' => $this->normalizeFileTypes(
+                $validated['allowed_file_types'] ?? null
+            ),
+
+            'max_file_size_kb' => $validated['max_file_size_kb'] ?? null,
+
             'is_required' => $validated['is_required'] ?? false,
             'sort_order' => $validated['sort_order'] ?? 0,
             'is_active' => $validated['is_active'] ?? true,
@@ -92,11 +121,13 @@ class CompetitionFormFieldController extends Controller
         $this->ensureFieldBelongsToCompetition($competition, $field);
 
         $fieldTypes = self::FIELD_TYPES;
+        $allowedFileTypes = self::ALLOWED_FILE_TYPES;
 
         return view('admin.competitions.fields.edit', compact(
             'competition',
             'field',
-            'fieldTypes'
+            'fieldTypes',
+            'allowedFileTypes'
         ));
     }
 
@@ -121,9 +152,17 @@ class CompetitionFormFieldController extends Controller
             'name' => $validated['name'],
             'type' => $validated['type'],
             'placeholder' => $validated['placeholder'] ?? null,
+
             'options' => $this->normalizeOptions(
                 $validated['options'] ?? null
             ),
+
+            'allowed_file_types' => $this->normalizeFileTypes(
+                $validated['allowed_file_types'] ?? null
+            ),
+
+            'max_file_size_kb' => $validated['max_file_size_kb'] ?? null,
+
             'is_required' => $validated['is_required'] ?? false,
             'sort_order' => $validated['sort_order'] ?? 0,
             'is_active' => $validated['is_active'] ?? true,
@@ -165,6 +204,8 @@ class CompetitionFormFieldController extends Controller
             $optionTypes,
             true
         );
+
+        $isFileType = $request->input('type') === 'file';
 
         $rules = [
             'label' => [
@@ -211,6 +252,7 @@ class CompetitionFormFieldController extends Controller
             ],
         ];
 
+        // Validasi pilihan jawaban untuk select, radio, dan checkbox.
         if ($isOptionType) {
             $rules['options'] = [
                 'required',
@@ -232,6 +274,39 @@ class CompetitionFormFieldController extends Controller
             ];
         }
 
+        // Validasi konfigurasi upload jika jenis field adalah file.
+        if ($isFileType) {
+            $rules['allowed_file_types'] = [
+                'required',
+                'array',
+                'min:1',
+            ];
+
+            $rules['allowed_file_types.*'] = [
+                'required',
+                'string',
+                Rule::in(self::ALLOWED_FILE_TYPES),
+                'distinct',
+            ];
+
+            $rules['max_file_size_kb'] = [
+                'required',
+                'integer',
+                'min:1',
+                'max:102400',
+            ];
+        } else {
+            $rules['allowed_file_types'] = [
+                'nullable',
+                'prohibited',
+            ];
+
+            $rules['max_file_size_kb'] = [
+                'nullable',
+                'prohibited',
+            ];
+        }
+
         return $request->validate($rules, [
             'label.required' => 'Label field wajib diisi.',
             'name.required' => 'Nama field wajib diisi.',
@@ -239,11 +314,23 @@ class CompetitionFormFieldController extends Controller
             'name.unique' => 'Nama field sudah digunakan dalam kompetisi ini.',
             'type.required' => 'Jenis input wajib dipilih.',
             'type.in' => 'Jenis input tidak valid.',
+
             'options.required' => 'Pilihan jawaban wajib diisi.',
             'options.min' => 'Minimal harus ada satu pilihan jawaban.',
             'options.max' => 'Maksimal terdapat 50 pilihan jawaban.',
             'options.*.required' => 'Pilihan jawaban tidak boleh kosong.',
             'options.*.distinct' => 'Pilihan jawaban tidak boleh duplikat.',
+
+            'allowed_file_types.required' => 'Pilih minimal satu ekstensi file.',
+            'allowed_file_types.min' => 'Pilih minimal satu ekstensi file.',
+            'allowed_file_types.*.in' => 'Terdapat ekstensi file yang tidak didukung.',
+            'allowed_file_types.*.distinct' => 'Ekstensi file tidak boleh dipilih dua kali.',
+
+            'max_file_size_kb.required' => 'Batas ukuran file wajib diisi.',
+            'max_file_size_kb.integer' => 'Batas ukuran file harus berupa angka.',
+            'max_file_size_kb.min' => 'Batas ukuran minimal adalah 1 KB.',
+            'max_file_size_kb.max' => 'Batas ukuran maksimal adalah 100 MB.',
+
             'sort_order.integer' => 'Urutan field harus berupa angka.',
             'sort_order.min' => 'Urutan field tidak boleh negatif.',
         ]);
@@ -267,6 +354,23 @@ class CompetitionFormFieldController extends Controller
             $options,
             fn ($option) => $option !== ''
         )) ?: null;
+    }
+
+    /**
+     * Membersihkan ekstensi file yang dipilih admin.
+     */
+    private function normalizeFileTypes(?array $fileTypes): ?array
+    {
+        if ($fileTypes === null) {
+            return null;
+        }
+
+        return array_values(array_unique(
+            array_map(
+                fn ($type) => strtolower(trim($type)),
+                $fileTypes
+            )
+        ));
     }
 
     /**

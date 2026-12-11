@@ -5,6 +5,8 @@ use Illuminate\Support\Facades\Route;
 // Controller halaman publik.
 use App\Http\Controllers\FestivalController;
 use App\Http\Controllers\CompetitionController;
+use App\Http\Controllers\SponsorController;
+use App\Http\Controllers\CommitteeController;
 
 // Controller autentikasi.
 use App\Http\Controllers\AuthController;
@@ -12,6 +14,8 @@ use App\Http\Controllers\AuthController;
 // Controller pendaftaran kompetisi.
 use App\Http\Controllers\CompetitionRegistrationController;
 use App\Http\Controllers\MyRegistrationController;
+use App\Http\Controllers\TwibbonParticipantController;
+use App\Http\Controllers\CompetitionSubmissionController;
 
 // Controller administrator.
 use App\Http\Controllers\Admin\DashboardController;
@@ -20,7 +24,17 @@ use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\CompetitionController as AdminCompetitionController;
 use App\Http\Controllers\Admin\CompetitionPaymentController;
 use App\Http\Controllers\Admin\CompetitionFormFieldController;
+use App\Http\Controllers\Admin\CompetitionSubmissionSettingController;
+use App\Http\Controllers\Admin\CompetitionSubmissionFieldController;
+use App\Http\Controllers\Admin\CompetitionSubmissionManagementController;
 use App\Http\Controllers\Admin\NewsController;
+use App\Http\Controllers\Admin\SponsorController as AdminSponsorController;
+use App\Http\Controllers\Admin\JudgeController;
+use App\Http\Controllers\Admin\CommitteeMemberController;
+use App\Http\Controllers\Admin\CompetitionPersonInChargeController;
+use App\Http\Controllers\Admin\SettingController;
+use App\Http\Controllers\Admin\TwibbonController;
+
 
 /*
 |--------------------------------------------------------------------------
@@ -43,6 +57,14 @@ Route::get('/berita', [FestivalController::class, 'berita'])
 // Detail berita berdasarkan slug.
 Route::get('/berita/{slug}', [FestivalController::class, 'detailBerita'])
     ->name('berita.show');
+
+// Halaman daftar sponsor publik.
+Route::get('/sponsor', [SponsorController::class, 'index'])
+    ->name('sponsor.index');
+
+// Halaman daftar anggota panitia publik.
+Route::get('/panitia', [CommitteeController::class, 'index'])
+    ->name('panitia.index');
 
 // Daftar seluruh kompetisi.
 Route::get('/kompetisi', [CompetitionController::class, 'index'])
@@ -86,7 +108,7 @@ Route::post('/logout', [AuthController::class, 'logout'])
 |--------------------------------------------------------------------------
 |
 | Hanya pengguna yang sudah login dan memiliki role participant
-| yang dapat mengakses fitur pendaftaran kompetisi.
+| yang dapat mengakses fitur peserta.
 |
 */
 
@@ -122,6 +144,42 @@ Route::middleware(['auth', 'role:participant'])->group(function () {
         'resubmit',
     ])->name('pendaftaran.resubmit');
 
+
+    /*
+    |--------------------------------------------------------------------------
+    | PENGUMPULAN KARYA PESERTA
+    |--------------------------------------------------------------------------
+    */
+
+    // Menampilkan formulir dan riwayat pengumpulan karya.
+    Route::get('/pendaftaran/{registration}/karya', [
+        CompetitionSubmissionController::class,
+        'create',
+    ])->name('pendaftaran.submission.create');
+
+    // Memproses pengumpulan karya pertama atau revisi.
+    Route::post('/pendaftaran/{registration}/karya', [
+        CompetitionSubmissionController::class,
+        'store',
+    ])->name('pendaftaran.submission.store');
+
+    // Mengunduh file karya dari penyimpanan privat.
+    Route::get('/pendaftaran/{registration}/karya/file/{answer}', [
+        CompetitionSubmissionController::class,
+        'download',
+    ])->name('pendaftaran.submission.download');
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | TWIBBON PESERTA
+    |--------------------------------------------------------------------------
+    */
+
+    Route::get('/kompetisi/{slug}/twibbon', [
+        TwibbonParticipantController::class,
+        'show',
+    ])->name('kompetisi.twibbon');
 });
 
 
@@ -147,7 +205,6 @@ Route::middleware(['auth', 'role:admin'])
         |--------------------------------------------------------------------------
         */
 
-        // Dashboard administrator.
         Route::get('/dashboard', [DashboardController::class, 'index'])
             ->name('dashboard');
 
@@ -163,41 +220,127 @@ Route::middleware(['auth', 'role:admin'])
 
         /*
         |--------------------------------------------------------------------------
+        | PENGATURAN PENGUMPULAN KARYA
+        |--------------------------------------------------------------------------
+        */
+
+        Route::get('/competitions/{competition}/submission', [
+            CompetitionSubmissionSettingController::class,
+            'edit',
+        ])->name('competitions.submission.edit');
+
+        Route::put('/competitions/{competition}/submission', [
+            CompetitionSubmissionSettingController::class,
+            'update',
+        ])->name('competitions.submission.update');
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | FORM BUILDER PENGUMPULAN KARYA
+        |--------------------------------------------------------------------------
+        */
+
+        Route::get('/competitions/{competition}/submission/fields', [
+            CompetitionSubmissionFieldController::class,
+            'index',
+        ])->name('competitions.submission.fields.index');
+
+        Route::get('/competitions/{competition}/submission/fields/create', [
+            CompetitionSubmissionFieldController::class,
+            'create',
+        ])->name('competitions.submission.fields.create');
+
+        Route::post('/competitions/{competition}/submission/fields', [
+            CompetitionSubmissionFieldController::class,
+            'store',
+        ])->name('competitions.submission.fields.store');
+
+        Route::get('/competitions/{competition}/submission/fields/{field}/edit', [
+            CompetitionSubmissionFieldController::class,
+            'edit',
+        ])->name('competitions.submission.fields.edit');
+
+        Route::put('/competitions/{competition}/submission/fields/{field}', [
+            CompetitionSubmissionFieldController::class,
+            'update',
+        ])->name('competitions.submission.fields.update');
+
+        Route::delete('/competitions/{competition}/submission/fields/{field}', [
+            CompetitionSubmissionFieldController::class,
+            'destroy',
+        ])->name('competitions.submission.fields.destroy');
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | MANAJEMEN PENGUMPULAN KARYA ADMIN
+        |--------------------------------------------------------------------------
+        */
+
+        // Menampilkan seluruh pengumpulan karya.
+        Route::get('/submissions', [
+            CompetitionSubmissionManagementController::class,
+            'index',
+        ])->name('submissions.index');
+
+        // Export Excel berdasarkan kompetisi yang dipilih.
+        // Route ini harus berada sebelum route detail {submission}.
+        Route::get('/submissions/export', [
+            CompetitionSubmissionManagementController::class,
+            'export',
+        ])->name('submissions.export');
+
+        // Menampilkan detail pengumpulan karya dan riwayat revisi.
+        Route::get('/submissions/{submission}', [
+            CompetitionSubmissionManagementController::class,
+            'show',
+        ])->name('submissions.show');
+
+        // Menampilkan preview file jawaban peserta secara privat.
+        Route::get('/submissions/{submission}/answers/{answer}/preview', [
+            CompetitionSubmissionManagementController::class,
+            'preview',
+        ])->name('submissions.answers.preview');
+
+        // Mengunduh file jawaban peserta secara privat.
+        Route::get('/submissions/{submission}/answers/{answer}/download', [
+            CompetitionSubmissionManagementController::class,
+            'download',
+        ])->name('submissions.answers.download');
+
+
+        /*
+        |--------------------------------------------------------------------------
         | MANAJEMEN FIELD FORMULIR KOMPETISI
         |--------------------------------------------------------------------------
         */
 
-        // Menampilkan seluruh field formulir kompetisi.
         Route::get('/competitions/{competition}/fields', [
             CompetitionFormFieldController::class,
             'index',
         ])->name('competitions.fields.index');
 
-        // Menampilkan halaman tambah field.
         Route::get('/competitions/{competition}/fields/create', [
             CompetitionFormFieldController::class,
             'create',
         ])->name('competitions.fields.create');
 
-        // Menyimpan field baru.
         Route::post('/competitions/{competition}/fields', [
             CompetitionFormFieldController::class,
             'store',
         ])->name('competitions.fields.store');
 
-        // Menampilkan halaman edit field.
         Route::get('/competitions/{competition}/fields/{field}/edit', [
             CompetitionFormFieldController::class,
             'edit',
         ])->name('competitions.fields.edit');
 
-        // Memperbarui field.
         Route::put('/competitions/{competition}/fields/{field}', [
             CompetitionFormFieldController::class,
             'update',
         ])->name('competitions.fields.update');
 
-        // Menghapus field.
         Route::delete('/competitions/{competition}/fields/{field}', [
             CompetitionFormFieldController::class,
             'destroy',
@@ -210,29 +353,48 @@ Route::middleware(['auth', 'role:admin'])
         |--------------------------------------------------------------------------
         */
 
-        // Daftar peserta.
         Route::get('/participants', [ParticipantController::class, 'index'])
             ->name('participants.index');
 
-        // Membuka bukti pembayaran dari penyimpanan privat.
+        Route::get('/participants/export', [
+            ParticipantController::class,
+            'export',
+        ])->name('participants.export');
+
         Route::get('/participants/submissions/{submission}/proof', [
             ParticipantController::class,
             'proof',
         ])->name('participants.submissions.proof');
 
-        // Menampilkan detail pendaftaran peserta.
+        /*
+         * PREVIEW DAN DOWNLOAD FILE PENDAFTARAN PESERTA
+         *
+         * Kedua route ini menggunakan middleware admin dari group utama.
+         * Parameter registration membatasi file pada pendaftaran tertentu.
+         */
+
+        // Menampilkan preview file jawaban formulir pendaftaran.
+        Route::get('/participants/{registration}/answers/{answer}/preview', [
+            ParticipantController::class,
+            'previewAnswer',
+        ])->name('participants.answers.preview');
+
+        // Mengunduh file jawaban formulir pendaftaran.
+        Route::get('/participants/{registration}/answers/{answer}/download', [
+            ParticipantController::class,
+            'downloadAnswer',
+        ])->name('participants.answers.download');
+
         Route::get('/participants/{registration}', [
             ParticipantController::class,
             'show',
         ])->name('participants.show');
 
-        // Menyetujui pendaftaran peserta.
         Route::patch('/participants/{registration}/approve', [
             ParticipantController::class,
             'approve',
         ])->name('participants.approve');
 
-        // Menolak pengajuan peserta.
         Route::patch('/participants/{registration}/reject', [
             ParticipantController::class,
             'reject',
@@ -245,19 +407,15 @@ Route::middleware(['auth', 'role:admin'])
         |--------------------------------------------------------------------------
         */
 
-        // Daftar pengguna.
         Route::get('/users', [UserController::class, 'index'])
             ->name('users.index');
 
-        // Form edit pengguna.
         Route::get('/users/{user}/edit', [UserController::class, 'edit'])
             ->name('users.edit');
 
-        // Memperbarui pengguna.
         Route::put('/users/{user}', [UserController::class, 'update'])
             ->name('users.update');
 
-        // Menghapus pengguna.
         Route::delete('/users/{user}', [UserController::class, 'destroy'])
             ->name('users.destroy');
 
@@ -273,42 +431,122 @@ Route::middleware(['auth', 'role:admin'])
 
         /*
         |--------------------------------------------------------------------------
+        | MANAJEMEN SPONSOR
+        |--------------------------------------------------------------------------
+        */
+
+        Route::resource('sponsors', AdminSponsorController::class);
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | MANAJEMEN JURI
+        |--------------------------------------------------------------------------
+        */
+
+        Route::resource('judges', JudgeController::class);
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | MANAJEMEN PANITIA
+        |--------------------------------------------------------------------------
+        */
+
+        Route::resource('committee-members', CommitteeMemberController::class);
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | MANAJEMEN PENANGGUNG JAWAB (PJ) KOMPETISI
+        |--------------------------------------------------------------------------
+        */
+
+        Route::get('/person-in-charges', [
+            CompetitionPersonInChargeController::class,
+            'index',
+        ])->name('person-in-charges.index');
+
+        Route::get('/person-in-charges/{competition}/edit', [
+            CompetitionPersonInChargeController::class,
+            'edit',
+        ])->name('person-in-charges.edit');
+
+        Route::put('/person-in-charges/{competition}', [
+            CompetitionPersonInChargeController::class,
+            'update',
+        ])->name('person-in-charges.update');
+
+
+        /*
+        |--------------------------------------------------------------------------
         | MANAJEMEN PEMBAYARAN KOMPETISI
         |--------------------------------------------------------------------------
         */
 
-        // Daftar pengaturan pembayaran.
         Route::get('/payments', [CompetitionPaymentController::class, 'index'])
             ->name('payments.index');
 
-        // Form pengaturan pembayaran kompetisi.
         Route::get('/competitions/{competition}/payment', [
             CompetitionPaymentController::class,
             'edit',
         ])->name('payments.edit');
 
-        // Memperbarui pengaturan pembayaran.
         Route::put('/competitions/{competition}/payment', [
             CompetitionPaymentController::class,
             'update',
         ])->name('payments.update');
 
-        // Menambahkan metode pembayaran.
         Route::post('/competitions/{competition}/payment/methods', [
             CompetitionPaymentController::class,
             'storeMethod',
         ])->name('payments.methods.store');
 
-        // Memperbarui metode pembayaran.
         Route::put('/competitions/{competition}/payment/methods/{method}', [
             CompetitionPaymentController::class,
             'updateMethod',
         ])->name('payments.methods.update');
 
-        // Menghapus metode pembayaran.
         Route::delete('/competitions/{competition}/payment/methods/{method}', [
             CompetitionPaymentController::class,
             'destroyMethod',
         ])->name('payments.methods.destroy');
 
+
+        /*
+        |--------------------------------------------------------------------------
+        | PENGATURAN WEBSITE
+        |--------------------------------------------------------------------------
+        */
+
+        Route::get('/settings', [SettingController::class, 'index'])
+            ->name('settings.index');
+
+        Route::put('/settings', [SettingController::class, 'update'])
+            ->name('settings.update');
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | MANAJEMEN TWIBBON
+        |--------------------------------------------------------------------------
+        */
+
+        Route::get('/twibbons', [TwibbonController::class, 'index'])
+            ->name('twibbons.index');
+
+        Route::get('/twibbons/{competition}/edit', [
+            TwibbonController::class,
+            'edit',
+        ])->name('twibbons.edit');
+
+        Route::put('/twibbons/{competition}', [
+            TwibbonController::class,
+            'update',
+        ])->name('twibbons.update');
+
+        Route::delete('/twibbons/{competition}', [
+            TwibbonController::class,
+            'destroy',
+        ])->name('twibbons.destroy');
     });

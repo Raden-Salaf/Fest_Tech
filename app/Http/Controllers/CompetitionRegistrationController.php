@@ -2,14 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\FestivalNotificationMail;
 use App\Models\Competition;
 use App\Models\CompetitionRegistration;
 use App\Models\RegistrationSubmission;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use RuntimeException;
 use Throwable;
 
 class CompetitionRegistrationController extends Controller
@@ -41,8 +46,10 @@ class CompetitionRegistrationController extends Controller
                 ->with('error', 'Kamu sudah terdaftar pada kompetisi ini.');
         }
 
+        // Hanya peserta yang sudah disetujui yang menggunakan kuota.
         $totalRegistrations = CompetitionRegistration::query()
             ->where('competition_id', $competition->id)
+            ->where('verification_status', 'approved')
             ->count();
 
         if (
@@ -99,6 +106,10 @@ class CompetitionRegistrationController extends Controller
     {
         $storedProofPath = null;
 
+        // Menampung semua path file formulir yang sudah berhasil diunggah.
+        // Path ini digunakan untuk membersihkan file jika transaksi gagal.
+        $storedAnswerPaths = [];
+
         try {
             $competition = Competition::query()
                 ->where('slug', $slug)
@@ -149,12 +160,18 @@ class CompetitionRegistrationController extends Controller
                 ->orderBy('sort_order')
                 ->get();
 
+            /*
+             * Aturan validasi dasar.
+             */
             $rules = [
                 'answers' => ['sometimes', 'array'],
+                'registration_agreement' => ['accepted'],
                 'payment_description' => ['nullable', 'string', 'max:2000'],
             ];
 
             $messages = [
+                'registration_agreement.accepted' => 'Kamu wajib menyetujui ketentuan pendaftaran.',
+
                 'team_name.required' => 'Nama tim wajib diisi.',
                 'team_name.string' => 'Nama tim harus berupa teks.',
                 'team_name.max' => 'Nama tim maksimal 255 karakter.',
@@ -177,12 +194,19 @@ class CompetitionRegistrationController extends Controller
             ];
 
             $attributes = [
+                'registration_agreement' => 'persetujuan pendaftaran',
                 'team_name' => 'nama tim',
                 'members' => 'anggota tim',
                 'payment_proof' => 'bukti pembayaran',
                 'payment_description' => 'keterangan pembayaran',
             ];
 
+            /*
+             * Validasi berdasarkan jenis kompetisi.
+             *
+             * Ketua dihitung sebagai satu anggota.
+             * Karena itu, jumlah anggota tambahan dikurangi satu.
+             */
             if ($competition->type === 'team') {
                 $minimumAdditionalMembers = max(
                     0,
@@ -200,12 +224,20 @@ class CompetitionRegistrationController extends Controller
                     'max:255',
                 ];
 
-                $rules['members'] = [
-                    'required',
-                    'array',
-                    'min:' . $minimumAdditionalMembers,
-                    'max:' . $maximumAdditionalMembers,
-                ];
+                if ($minimumAdditionalMembers > 0) {
+                    $rules['members'] = [
+                        'required',
+                        'array',
+                        'min:' . $minimumAdditionalMembers,
+                        'max:' . $maximumAdditionalMembers,
+                    ];
+                } else {
+                    $rules['members'] = [
+                        'sometimes',
+                        'array',
+                        'max:' . $maximumAdditionalMembers,
+                    ];
+                }
 
                 $rules['members.*'] = [
                     'required',
@@ -213,15 +245,23 @@ class CompetitionRegistrationController extends Controller
                     'max:255',
                 ];
             } else {
+                // Kompetisi individu tidak menerima data tim.
                 $rules['team_name'] = ['nullable', 'prohibited'];
                 $rules['members'] = ['nullable', 'prohibited'];
             }
 
+            /*
+             * Ambil ID field formulir yang masih aktif.
+             * Peserta tidak boleh mengirim jawaban untuk field lain.
+             */
             $allowedFieldIds = $formFields
                 ->pluck('id')
                 ->map(fn ($id) => (string) $id)
                 ->all();
 
+            /*
+             * Membuat aturan validasi untuk setiap field dinamis.
+             */
             foreach ($formFields as $field) {
                 $fieldName = 'answers.' . $field->id;
 
@@ -281,6 +321,42 @@ class CompetitionRegistrationController extends Controller
                         ];
                         break;
 
+                    case 'file':
+                        /*
+                         * Ambil konfigurasi ekstensi dari field.
+                         * Konfigurasi ini sebelumnya divalidasi oleh admin.
+                         */
+                        $allowedExtensions = is_array($field->allowed_file_types)
+                            ? array_values(array_unique(array_filter(
+                                array_map(
+                                    fn ($extension) => strtolower(
+                                        ltrim(trim((string) $extension), '.')
+                                    ),
+                                    $field->allowed_file_types
+                                )
+                            )))
+                            : [];
+
+                        $maxFileSize = max(
+                            1,
+                            (int) ($field->max_file_size_kb ?? 5120)
+                        );
+
+                        $fieldRules[] = 'file';
+
+                        // Validasi tipe MIME berdasarkan ekstensi yang diizinkan.
+                        if (! empty($allowedExtensions)) {
+                            $fieldRules[] = 'mimes:' . implode(',', $allowedExtensions);
+                            $fieldRules[] = 'extensions:' . implode(',', $allowedExtensions);
+                        } else {
+                            // Konfigurasi kosong tidak boleh menerima file.
+                            $fieldRules[] = 'prohibited';
+                        }
+
+                        // Laravel menggunakan satuan KB untuk aturan max file.
+                        $fieldRules[] = 'max:' . $maxFileSize;
+                        break;
+
                     default:
                         $fieldRules[] = 'string';
                         $fieldRules[] = 'max:10000';
@@ -293,9 +369,19 @@ class CompetitionRegistrationController extends Controller
                 $attributes[$fieldName . '.*'] = $field->label;
             }
 
+            /*
+             * Ambil jawaban teks dan file.
+             *
+             * Request::input() tidak mengambil UploadedFile.
+             * Karena itu, kita gabungkan input biasa dengan allFiles().
+             */
             $submittedAnswers = $request->input('answers', []);
+            $submittedAnswerFiles = $request->allFiles()['answers'] ?? [];
 
-            if (! is_array($submittedAnswers)) {
+            if (
+                ! is_array($submittedAnswers)
+                || ! is_array($submittedAnswerFiles)
+            ) {
                 return back()
                     ->withInput()
                     ->withErrors([
@@ -303,8 +389,17 @@ class CompetitionRegistrationController extends Controller
                     ]);
             }
 
-            $unexpectedFieldIds = array_diff(
+            $submittedAnswerIds = array_unique(array_merge(
                 array_map('strval', array_keys($submittedAnswers)),
+                array_map('strval', array_keys($submittedAnswerFiles))
+            ));
+
+            /*
+             * Tolak jawaban dengan ID field yang tidak terdaftar
+             * pada formulir aktif kompetisi.
+             */
+            $unexpectedFieldIds = array_diff(
+                $submittedAnswerIds,
                 $allowedFieldIds
             );
 
@@ -316,6 +411,9 @@ class CompetitionRegistrationController extends Controller
                     ]);
             }
 
+            /*
+             * Validasi pembayaran.
+             */
             if ($requiresPayment) {
                 $rules['payment_proof'] = [
                     'required',
@@ -328,6 +426,9 @@ class CompetitionRegistrationController extends Controller
                 $rules['payment_description'] = ['prohibited'];
             }
 
+            /*
+             * Jalankan seluruh validasi.
+             */
             $validator = Validator::make(
                 $request->all(),
                 $rules,
@@ -344,53 +445,74 @@ class CompetitionRegistrationController extends Controller
 
             $validated = $validator->validated();
 
+            /*
+             * Upload bukti pembayaran setelah validasi berhasil.
+             */
             if ($requiresPayment) {
                 $storedProofPath = $request->file('payment_proof')
-                    ->store('registration-proofs');
+                    ->store('registration-proofs', 'local');
+
+                if (! $storedProofPath) {
+                    throw new RuntimeException(
+                        'Gagal menyimpan bukti pembayaran.'
+                    );
+                }
             }
 
+            /*
+             * Simpan pendaftaran dalam transaksi database.
+             *
+             * Penguncian kompetisi digunakan untuk mencegah
+             * pendaftaran melewati kuota secara bersamaan.
+             */
             $registration = DB::transaction(function () use (
                 $competition,
                 $validated,
                 $formFields,
                 $requiresPayment,
-                $storedProofPath
+                $storedProofPath,
+                &$storedAnswerPaths
             ) {
                 $lockedCompetition = Competition::query()
                     ->whereKey($competition->id)
                     ->lockForUpdate()
                     ->firstOrFail();
 
+                // Periksa ulang periode pendaftaran.
                 if (! $lockedCompetition->isRegistrationOpen()) {
-                    throw new \RuntimeException(
+                    throw new RuntimeException(
                         'Pendaftaran kompetisi sudah ditutup.'
                     );
                 }
 
+                // Periksa ulang apakah peserta sudah pernah mendaftar.
                 $alreadyRegistered = CompetitionRegistration::query()
                     ->where('user_id', auth()->id())
                     ->where('competition_id', $lockedCompetition->id)
                     ->exists();
 
                 if ($alreadyRegistered) {
-                    throw new \RuntimeException(
+                    throw new RuntimeException(
                         'Kamu sudah terdaftar pada kompetisi ini.'
                     );
                 }
 
+                // Periksa ulang kuota di dalam transaksi.
                 $totalRegistrations = CompetitionRegistration::query()
                     ->where('competition_id', $lockedCompetition->id)
+                    ->where('verification_status', 'approved')
                     ->count();
 
                 if (
                     $lockedCompetition->quota !== null
                     && $totalRegistrations >= $lockedCompetition->quota
                 ) {
-                    throw new \RuntimeException(
+                    throw new RuntimeException(
                         'Mohon maaf, kuota kompetisi sudah penuh.'
                     );
                 }
 
+                // Buat data utama pendaftaran.
                 $registration = CompetitionRegistration::create([
                     'user_id' => auth()->id(),
                     'competition_id' => $lockedCompetition->id,
@@ -402,8 +524,13 @@ class CompetitionRegistrationController extends Controller
                     'registered_at' => now(),
                 ]);
 
+                /*
+                 * Simpan anggota tambahan.
+                 */
                 if ($lockedCompetition->type === 'team') {
-                    foreach ($validated['members'] as $index => $memberName) {
+                    $members = $validated['members'] ?? [];
+
+                    foreach ($members as $index => $memberName) {
                         $registration->members()->create([
                             'name' => $memberName,
                             'sort_order' => $index + 1,
@@ -411,6 +538,9 @@ class CompetitionRegistrationController extends Controller
                     }
                 }
 
+                /*
+                 * Simpan jawaban formulir dinamis.
+                 */
                 $answers = $validated['answers'] ?? [];
 
                 foreach ($formFields as $field) {
@@ -420,6 +550,67 @@ class CompetitionRegistrationController extends Controller
 
                     $answer = $answers[$field->id];
 
+                    // Nama asli file disimpan terpisah dari path acak.
+                    $originalFilename = null;
+
+                    /*
+                     * Field file:
+                     * Simpan file di private local storage.
+                     *
+                     * File tidak disimpan di public/storage.
+                     * Nama file fisik dibuat acak oleh Laravel.
+                     */
+                    if ($field->type === 'file') {
+                        if (! $answer instanceof UploadedFile) {
+                            continue;
+                        }
+
+                        /*
+                         * Ambil nama asli dari file yang dikirim peserta.
+                         * Normalisasi separator agar nama tidak mengandung path.
+                         */
+                        $clientFilename = str_replace(
+                            '\\',
+                            '/',
+                            $answer->getClientOriginalName()
+                        );
+
+                        $originalFilename = basename($clientFilename);
+
+                        // Hilangkan karakter kontrol yang tidak layak menjadi nama unduhan.
+                        $originalFilename = preg_replace(
+                            '/[\x00-\x1F\x7F]/u',
+                            '',
+                            $originalFilename
+                        );
+
+                        // Pastikan nama asli tidak kosong.
+                        if (! is_string($originalFilename) || trim($originalFilename) === '') {
+                            $originalFilename = $answer->hashName();
+                        }
+
+                        $directory = sprintf(
+                            'registration-uploads/%s/%s',
+                            $lockedCompetition->id,
+                            $registration->id
+                        );
+
+                        $storedPath = $answer->store($directory, 'local');
+
+                        if (! $storedPath) {
+                            throw new RuntimeException(
+                                'Gagal menyimpan file formulir peserta.'
+                            );
+                        }
+
+                        // Catat path agar dapat dibersihkan jika transaksi gagal.
+                        $storedAnswerPaths[] = $storedPath;
+
+                        // Jawaban tetap berisi path file privat.
+                        $answer = $storedPath;
+                    }
+
+                    // Jawaban checkbox disimpan sebagai JSON.
                     if ($field->type === 'checkbox') {
                         $answer = json_encode(
                             $answer,
@@ -427,12 +618,17 @@ class CompetitionRegistrationController extends Controller
                         );
                     }
 
+                    // Simpan path file dan nama asli pada kolom terpisah.
                     $registration->answers()->create([
                         'form_field_id' => $field->id,
                         'answer' => $answer,
+                        'original_filename' => $originalFilename,
                     ]);
                 }
 
+                /*
+                 * Simpan bukti pembayaran jika kompetisi berbayar.
+                 */
                 if ($requiresPayment) {
                     RegistrationSubmission::create([
                         'registration_id' => $registration->id,
@@ -447,6 +643,12 @@ class CompetitionRegistrationController extends Controller
                 return $registration;
             });
 
+            /*
+             * Kirim email setelah transaksi berhasil.
+             * Kegagalan email tidak membatalkan pendaftaran.
+             */
+            $this->sendRegistrationNotifications($registration);
+
             return redirect()
                 ->route('pendaftaran.status', $registration)
                 ->with(
@@ -457,8 +659,19 @@ class CompetitionRegistrationController extends Controller
                 );
 
         } catch (Throwable $exception) {
+            /*
+             * Hapus bukti pembayaran jika proses penyimpanan gagal.
+             */
             if ($storedProofPath) {
-                Storage::delete($storedProofPath);
+                Storage::disk('local')->delete($storedProofPath);
+            }
+
+            /*
+             * Hapus seluruh file jawaban formulir yang sudah tersimpan
+             * jika transaksi pendaftaran gagal.
+             */
+            if (! empty($storedAnswerPaths)) {
+                Storage::disk('local')->delete($storedAnswerPaths);
             }
 
             report($exception);
@@ -593,7 +806,13 @@ class CompetitionRegistrationController extends Controller
             // Simpan bukti baru tanpa menghapus bukti pengajuan sebelumnya.
             if ($requiresPayment) {
                 $storedProofPath = $request->file('payment_proof')
-                    ->store('registration-proofs');
+                    ->store('registration-proofs', 'local');
+
+                if (! $storedProofPath) {
+                    throw new RuntimeException(
+                        'Gagal menyimpan bukti pembayaran baru.'
+                    );
+                }
             }
 
             DB::transaction(function () use (
@@ -629,7 +848,7 @@ class CompetitionRegistrationController extends Controller
                     || ! $latest
                     || $latest->status !== 'rejected'
                 ) {
-                    throw new \RuntimeException(
+                    throw new RuntimeException(
                         'Pengajuan ini sudah berubah dan tidak dapat diajukan ulang.'
                     );
                 }
@@ -660,6 +879,9 @@ class CompetitionRegistrationController extends Controller
                 ]);
             });
 
+            // Kirim email pengajuan ulang setelah transaksi berhasil.
+            $this->sendRegistrationNotifications($registration, true);
+
             return redirect()
                 ->route('pendaftaran.status', $registration)
                 ->with(
@@ -670,13 +892,13 @@ class CompetitionRegistrationController extends Controller
         } catch (Throwable $exception) {
             // Hapus file baru hanya jika proses penyimpanan gagal.
             if ($storedProofPath) {
-                Storage::delete($storedProofPath);
+                Storage::disk('local')->delete($storedProofPath);
             }
 
             report($exception);
 
             if (
-                $exception instanceof \RuntimeException
+                $exception instanceof RuntimeException
                 && $exception->getMessage() === 'Pengajuan ini sudah berubah dan tidak dapat diajukan ulang.'
             ) {
                 return redirect()
@@ -690,6 +912,127 @@ class CompetitionRegistrationController extends Controller
                     'error',
                     'Terjadi kesalahan saat mengirim pengajuan ulang. Silakan coba kembali.'
                 );
+        }
+    }
+
+    /**
+     * Mengirim notifikasi email kepada peserta dan admin.
+     *
+     * Email admin diambil dari config/mail.php, yang sumbernya
+     * berasal dari MAIL_ADMIN_ADDRESS di file .env.
+     *
+     * Kegagalan pengiriman email dicatat ke log dan tidak membatalkan
+     * pendaftaran yang sudah berhasil disimpan.
+     */
+    private function sendRegistrationNotifications(
+        CompetitionRegistration $registration,
+        bool $isResubmission = false
+    ): void {
+        try {
+            // Ambil data peserta dan kompetisi untuk isi email.
+            $registration->loadMissing([
+                'user',
+                'competition',
+            ]);
+
+            $participant = $registration->user;
+            $competition = $registration->competition;
+
+            $registrationCode = $registration->registration_code;
+            $competitionName = $competition->name;
+            $participantName = $participant?->name ?? 'Peserta';
+
+            // Tentukan isi email berdasarkan jenis proses.
+            if ($isResubmission) {
+                $participantSubject = 'Pengajuan Ulang Diterima - FEST.TECH';
+                $participantHeading = 'Pengajuan Ulang Berhasil Dikirim!';
+                $participantMessage = "Halo {$participantName},\n\nPengajuan ulang pendaftaran kamu untuk kompetisi {$competitionName} telah berhasil kami terima.\n\nTim panitia akan memeriksa kembali pengajuan tersebut. Silakan pantau status pendaftaran melalui halaman status pendaftaran kamu.";
+                $participantPreheader = 'Pengajuan ulang kamu telah diterima oleh sistem FEST.TECH.';
+
+                $adminSubject = 'Pengajuan Ulang Peserta - FEST.TECH';
+                $adminHeading = 'Ada Pengajuan Ulang';
+                $adminMessage = "Halo Admin,\n\nSeorang peserta telah mengirimkan pengajuan ulang untuk kompetisi {$competitionName}.\n\nNama peserta: {$participantName}\nKode registrasi: {$registrationCode}\nKompetisi: {$competitionName}\n\nSilakan periksa kembali pengajuan peserta melalui dashboard admin.";
+                $adminPreheader = 'Terdapat pengajuan ulang yang perlu diperiksa.';
+            } else {
+                $participantSubject = 'Pendaftaran Berhasil - FEST.TECH';
+                $participantHeading = 'Pendaftaran Berhasil Dikirim!';
+                $participantMessage = "Halo {$participantName},\n\nTerima kasih telah mendaftar pada kompetisi {$competitionName} dalam Festival Teknologi UNUSIA.\n\nPendaftaran kamu telah berhasil kami terima dan saat ini sedang menunggu pemeriksaan panitia.\n\nSimpan kode registrasi kamu: {$registrationCode}\n\nSilakan pantau status pendaftaran melalui halaman status pendaftaran kamu.";
+                $participantPreheader = 'Pendaftaran kompetisi kamu berhasil diterima oleh FEST.TECH.';
+
+                $adminSubject = 'Pendaftaran Peserta Baru - FEST.TECH';
+                $adminHeading = 'Pendaftaran Baru Masuk';
+                $adminMessage = "Halo Admin,\n\nPendaftaran peserta baru telah masuk ke sistem.\n\nNama peserta: {$participantName}\nKode registrasi: {$registrationCode}\nKompetisi: {$competitionName}\n\nSilakan periksa data pendaftaran melalui dashboard admin.";
+                $adminPreheader = 'Terdapat pendaftaran kompetisi baru yang perlu diperiksa.';
+            }
+
+            // Kirim email konfirmasi kepada peserta.
+            if ($participant?->email) {
+                try {
+                    Mail::to($participant->email)->send(
+                        new FestivalNotificationMail(
+                            heading: $participantHeading,
+                            messageText: $participantMessage,
+                            emailSubject: $participantSubject,
+                            preheader: $participantPreheader,
+                            statusLabel: 'MENUNGGU VERIFIKASI',
+                            statusColor: '#fef3c7',
+                            actionUrl: route('pendaftaran.status', $registration),
+                            actionLabel: 'Lihat Status Pendaftaran',
+                            additional: "Kode registrasi: {$registrationCode}"
+                        )
+                    );
+                } catch (Throwable $exception) {
+                    Log::warning('Email notifikasi peserta gagal dikirim.', [
+                        'registration_id' => $registration->id,
+                        'recipient' => $participant->email,
+                        'error' => $exception->getMessage(),
+                    ]);
+                }
+            } else {
+                Log::warning('Email peserta tidak tersedia.', [
+                    'registration_id' => $registration->id,
+                ]);
+            }
+
+            // Ambil alamat email admin resmi dari konfigurasi aplikasi.
+            $adminEmail = config('mail.admin.address');
+
+            // Pastikan alamat admin tersedia dan memiliki format valid.
+            if (
+                is_string($adminEmail)
+                && filter_var($adminEmail, FILTER_VALIDATE_EMAIL)
+            ) {
+                try {
+                    Mail::to($adminEmail)->send(
+                        new FestivalNotificationMail(
+                            heading: $adminHeading,
+                            messageText: $adminMessage,
+                            emailSubject: $adminSubject,
+                            preheader: $adminPreheader,
+                            statusLabel: 'PERLU DIPERIKSA',
+                            statusColor: '#fef3c7',
+                            additional: "Kode registrasi: {$registrationCode}"
+                        )
+                    );
+                } catch (Throwable $exception) {
+                    Log::warning('Email notifikasi admin gagal dikirim.', [
+                        'registration_id' => $registration->id,
+                        'recipient' => $adminEmail,
+                        'error' => $exception->getMessage(),
+                    ]);
+                }
+            } else {
+                Log::warning('Alamat email admin belum diatur atau tidak valid.', [
+                    'registration_id' => $registration->id,
+                ]);
+            }
+
+        } catch (Throwable $exception) {
+            // Kesalahan notifikasi tidak membatalkan data yang sudah tersimpan.
+            Log::warning('Proses notifikasi pendaftaran mengalami kegagalan.', [
+                'registration_id' => $registration->id,
+                'error' => $exception->getMessage(),
+            ]);
         }
     }
 }

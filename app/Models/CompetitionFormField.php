@@ -8,7 +8,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CompetitionFormField extends Model
 {
-    // Kolom yang boleh diisi melalui mass assignment.
     protected $fillable = [
         'competition_id',
         'label',
@@ -16,23 +15,29 @@ class CompetitionFormField extends Model
         'type',
         'placeholder',
         'options',
+        'allowed_file_types',
+        'max_file_size_kb',
         'is_required',
         'sort_order',
         'is_active',
     ];
 
-    // Mengubah JSON menjadi array dan nilai boolean menjadi true/false.
+    /**
+     * Mengubah tipe data kolom agar sesuai saat digunakan di Laravel.
+     */
     protected function casts(): array
     {
         return [
             'options' => 'array',
+            'allowed_file_types' => 'array',
+            'max_file_size_kb' => 'integer',
             'is_required' => 'boolean',
             'is_active' => 'boolean',
         ];
     }
 
     /**
-     * Menghubungkan pertanyaan dengan kompetisi pemiliknya.
+     * Field ini dimiliki oleh satu kompetisi.
      */
     public function competition(): BelongsTo
     {
@@ -40,7 +45,7 @@ class CompetitionFormField extends Model
     }
 
     /**
-     * Mengambil seluruh jawaban dari pertanyaan ini.
+     * Field ini dapat memiliki banyak jawaban pendaftaran.
      */
     public function answers(): HasMany
     {

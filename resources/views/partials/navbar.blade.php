@@ -1,36 +1,80 @@
+
+@php
+    // Mengambil konfigurasi identitas website dari database.
+    $siteSetting = \App\Models\SiteSetting::current();
+
+    // Nama dan tagline boleh dikosongkan oleh admin.
+    $siteName = trim($siteSetting->site_name ?? '');
+    $siteTagline = trim($siteSetting->site_tagline ?? '');
+
+    // Menggunakan logo upload jika tersedia, selain itu gunakan aset bawaan.
+    $unusiaLogo = $siteSetting->logo_unusia
+        ? asset('storage/' . $siteSetting->logo_unusia)
+        : asset('images/logo-unusia.png');
+
+    $festivalLogo = $siteSetting->logo
+        ? asset('storage/' . $siteSetting->logo)
+        : asset('images/logo-festival.png');
+
+    // Teks identitas hanya ditampilkan jika nama atau tagline diisi.
+    $showBrandText = $siteName !== '' || $siteTagline !== '';
+@endphp
+
 <header class="relative z-50 border-b border-white/10 bg-[#06251D] text-white shadow-lg shadow-black/10">
     <nav class="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-4 px-5 py-3 md:px-10 lg:px-16">
 
         {{-- Brand --}}
         <a
             href="{{ route('home') }}"
-            class="inline-flex shrink-0 items-center gap-2.5 transition-opacity duration-200 hover:opacity-80 md:gap-3 cursor-pointer"
-            aria-label="Festival Technology UNUSIA - Beranda"
+            class="inline-flex shrink-0 items-center gap-2.5 transition-opacity duration-200 hover:opacity-80 md:gap-3"
+            aria-label="{{ $siteName !== '' ? $siteName : 'Festival Teknologi UNUSIA' }} - Beranda"
         >
+            {{-- Logo UNUSIA --}}
             <img
-                src="{{ asset('images/logo-unusia.png') }}"
+                src="{{ $unusiaLogo }}"
                 alt="Logo UNUSIA"
                 width="44"
                 height="44"
                 class="h-9 w-9 object-contain md:h-11 md:w-11"
             >
 
+            {{-- Pemisah kedua logo --}}
             <span class="h-8 w-px bg-white/30 md:h-10"></span>
 
-            <img
-                src="{{ asset('images/logo-festival.png') }}"
-                alt="Logo Festival Technology"
-                width="180"
-                height="36"
-                class="h-7 w-auto max-w-[145px] object-contain sm:max-w-[175px] md:h-9 md:max-w-[190px]"
-            >
+            {{-- Logo Festival dan identitas teks --}}
+            <div class="flex min-w-0 items-center gap-2.5">
+                <img
+                    src="{{ $festivalLogo }}"
+                    alt="Logo Festival Teknologi"
+                    width="180"
+                    height="44"
+                    class="h-7 w-auto max-w-[110px] object-contain sm:max-w-[135px] md:h-9 md:max-w-[150px]"
+                >
+
+                {{-- Nama dan tagline hanya muncul jika diatur admin --}}
+                @if ($showBrandText)
+                    <div class="min-w-0">
+                        @if ($siteName !== '')
+                            <p class="truncate text-sm font-extrabold tracking-wide text-white md:text-base">
+                                {{ $siteName }}
+                            </p>
+                        @endif
+
+                        @if ($siteTagline !== '')
+                            <p class="mt-0.5 max-w-[180px] truncate text-[9px] font-medium uppercase tracking-[0.12em] text-slate-400 md:max-w-[220px]">
+                                {{ $siteTagline }}
+                            </p>
+                        @endif
+                    </div>
+                @endif
+            </div>
         </a>
 
         {{-- Hamburger mobile --}}
         <button
             id="menu-toggle"
             type="button"
-            class="flex h-10 w-10 items-center justify-center rounded-lg border border-white/20 transition hover:bg-white/10 md:hidden cursor-pointer"
+            class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-white/20 transition hover:bg-white/10 md:hidden"
             aria-label="Buka menu"
             aria-expanded="false"
             aria-controls="nav-menu"
@@ -53,7 +97,7 @@
                 <a
                     href="{{ route('home') }}"
                     @if (request()->routeIs('home')) aria-current="page" @endif
-                    class="block transition-colors duration-200 hover:text-emerald-400 {{ request()->routeIs('home') ? 'text-emerald-400' : 'text-white' }} cursor-pointer"
+                    class="block cursor-pointer transition-colors duration-200 hover:text-emerald-400 {{ request()->routeIs('home') ? 'text-emerald-400' : 'text-white' }}"
                 >
                     Home
                 </a>
@@ -64,7 +108,7 @@
                 <a
                     href="{{ route('berita.index') }}"
                     @if (request()->routeIs('berita.*')) aria-current="page" @endif
-                    class="block transition-colors duration-200 hover:text-emerald-400 {{ request()->routeIs('berita.*') ? 'text-emerald-400' : 'text-white' }} cursor-pointer"
+                    class="block cursor-pointer transition-colors duration-200 hover:text-emerald-400 {{ request()->routeIs('berita.*') ? 'text-emerald-400' : 'text-white' }}"
                 >
                     Berita
                 </a>
@@ -75,17 +119,29 @@
                 <a
                     href="{{ route('kompetisi.index') }}"
                     @if (request()->routeIs('kompetisi.*')) aria-current="page" @endif
-                    class="block transition-colors duration-200 hover:text-emerald-400 {{ request()->routeIs('kompetisi.*') ? 'text-emerald-400' : 'text-white' }} cursor-pointer"
+                    class="block cursor-pointer transition-colors duration-200 hover:text-emerald-400 {{ request()->routeIs('kompetisi.*') ? 'text-emerald-400' : 'text-white' }}"
                 >
                     Kompetisi
+                </a>
+            </li>
+
+            {{-- Panitia --}}
+            <li>
+                <a
+                    href="{{ route('panitia.index') }}"
+                    @if (request()->routeIs('panitia.*')) aria-current="page" @endif
+                    class="block cursor-pointer transition-colors duration-200 hover:text-emerald-400 {{ request()->routeIs('panitia.*') ? 'text-emerald-400' : 'text-white' }}"
+                >
+                    Panitia
                 </a>
             </li>
 
             {{-- Sponsor --}}
             <li>
                 <a
-                    href="/sponsor"
-                    class="block transition-colors duration-200 hover:text-emerald-400 cursor-pointer"
+                    href="{{ route('sponsor.index') }}"
+                    @if (request()->routeIs('sponsor.*')) aria-current="page" @endif
+                    class="block cursor-pointer transition-colors duration-200 hover:text-emerald-400 {{ request()->routeIs('sponsor.*') ? 'text-emerald-400' : 'text-white' }}"
                 >
                     Sponsor
                 </a>
@@ -96,7 +152,7 @@
                 <li class="pt-2 md:pt-0">
                     <a
                         href="{{ route('login') }}"
-                        class="inline-flex w-full items-center justify-center rounded-lg bg-emerald-600 px-5 py-2.5 font-bold text-white shadow-lg shadow-emerald-950/30 transition duration-200 hover:-translate-y-0.5 hover:bg-emerald-500 md:w-auto cursor-pointer"
+                        class="inline-flex w-full cursor-pointer items-center justify-center rounded-lg bg-emerald-600 px-5 py-2.5 font-bold text-white shadow-lg shadow-emerald-950/30 transition duration-200 hover:-translate-y-0.5 hover:bg-emerald-500 md:w-auto"
                     >
                         Login
                         <span class="ml-2" aria-hidden="true">→</span>
@@ -113,7 +169,7 @@
                         <a
                             href="{{ route('pendaftaran.index') }}"
                             @if (request()->routeIs('pendaftaran.*')) aria-current="page" @endif
-                            class="transition-colors duration-200 hover:text-emerald-400 {{ request()->routeIs('pendaftaran.*') ? 'text-emerald-400' : 'text-white' }} cursor-pointer"
+                            class="cursor-pointer transition-colors duration-200 hover:text-emerald-400 {{ request()->routeIs('pendaftaran.*') ? 'text-emerald-400' : 'text-white' }}"
                         >
                             Pendaftaran
                         </a>
@@ -130,7 +186,7 @@
 
                         <button
                             type="submit"
-                            class="inline-flex w-full items-center justify-center rounded-lg border border-white/20 px-5 py-2.5 font-bold text-white transition duration-200 hover:bg-white/10 md:w-auto cursor-pointer"
+                            class="inline-flex w-full cursor-pointer items-center justify-center rounded-lg border border-white/20 px-5 py-2.5 font-bold text-white transition duration-200 hover:bg-white/10 md:w-auto"
                         >
                             Logout
                         </button>

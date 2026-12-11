@@ -7,15 +7,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class CompetitionRegistrationAnswer extends Model
 {
-    // Kolom yang boleh diisi melalui mass assignment.
     protected $fillable = [
         'registration_id',
         'form_field_id',
         'answer',
+        'original_filename',
     ];
 
     /**
-     * Menghubungkan jawaban dengan data pendaftaran.
+     * Relasi ke pendaftaran peserta.
      */
     public function registration(): BelongsTo
     {
@@ -26,7 +26,7 @@ class CompetitionRegistrationAnswer extends Model
     }
 
     /**
-     * Menghubungkan jawaban dengan pertanyaan formulir.
+     * Relasi ke field formulir kompetisi.
      */
     public function formField(): BelongsTo
     {

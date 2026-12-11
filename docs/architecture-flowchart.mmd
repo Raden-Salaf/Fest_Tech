@@ -1,0 +1,113 @@
+---
+title: FEST.TECH — Architecture and Business Flow
+---
+
+flowchart TB
+    %% ENTRY POINTS
+    Visitor["Pengunjung"]
+    Participant["Peserta"]
+    Admin["Admin"]
+
+    %% ACCESS AREAS
+    Visitor --> PublicPages["PUBLIC WEBSITE<br/>Homepage • Festival • Berita<br/>Kompetisi • Sponsor • Panitia"]
+    Participant --> ParticipantAuth["Login / Registrasi"]
+    Admin --> AdminAuth["Login Admin"]
+
+    ParticipantAuth --> ParticipantArea["PARTICIPANT AREA"]
+    AdminAuth --> AdminArea["ADMIN DASHBOARD<br/>Middleware: auth + role:admin"]
+
+    %% APPLICATION LAYER
+    subgraph Laravel["LARAVEL 13 — MONOLITHIC MVC"]
+        direction TB
+        WebRoutes["Web Routes + Middleware"]
+        Controllers["Controllers"]
+        Services["Business Services"]
+        Eloquent["Eloquent Models"]
+        Blade["Blade Views"]
+        WebRoutes --> Controllers
+        Controllers --> Services
+        Controllers --> Eloquent
+        Controllers --> Blade
+        Services --> Eloquent
+    end
+
+    PublicPages --> WebRoutes
+    ParticipantArea --> WebRoutes
+    AdminArea --> WebRoutes
+
+    %% PARTICIPANT BUSINESS FLOW
+    subgraph ParticipantFlow["ALUR PESERTA"]
+        direction TB
+        Browse["Pilih Kompetisi"]
+        Eligibility{"Kompetisi aktif,<br/>jadwal valid, kuota tersedia?"}
+        RegisterForm["Isi Form Pendaftaran<br/>Data peserta/tim + dokumen"]
+        Pending["Pendaftaran: pending"]
+        Review{"Verifikasi Admin"}
+        Approved["approved"]
+        Rejected["rejected"]
+        Resubmit["Pengajuan Ulang"]
+        SubmissionEligible{"Pendaftaran approved<br/>dan submission dibuka?"}
+        DynamicForm["Isi Form Karya Dinamis<br/>text • url • textarea • select<br/>checkbox • file"]
+        SaveVersion["Simpan Jawaban + File<br/>Buat Versi Pengumpulan"]
+        Twibbon["Gunakan Twibbon<br/>jika memenuhi syarat"]
+
+        Browse --> Eligibility
+        Eligibility -- Ya --> RegisterForm --> Pending --> Review
+        Eligibility -- Tidak --> Browse
+        Review -- Disetujui --> Approved
+        Review -- Ditolak --> Rejected --> Resubmit --> Pending
+        Approved --> SubmissionEligible
+        SubmissionEligible -- Ya --> DynamicForm --> SaveVersion
+        SubmissionEligible -- Tidak --> Approved
+        Approved --> Twibbon
+    end
+
+    ParticipantArea --> Browse
+
+    %% ADMIN MANAGEMENT
+    subgraph AdminFlow["ALUR ADMIN"]
+        direction TB
+        ManageCompetition["Kelola Kompetisi<br/>Jadwal • Kuota • Tipe"]
+        VerifyRegistration["Verifikasi Pendaftaran"]
+        ConfigureSubmission["Atur Submission<br/>Jadwal • Revisi • Field Builder"]
+        ManageContent["Kelola Konten<br/>Berita • Sponsor • Panitia"]
+        ManageTwibbon["Kelola Twibbon"]
+        Export["Pantau Peserta/Karya<br/>Ekspor Data"]
+    end
+
+    AdminArea --> ManageCompetition
+    AdminArea --> VerifyRegistration
+    AdminArea --> ConfigureSubmission
+    AdminArea --> ManageContent
+    AdminArea --> ManageTwibbon
+    AdminArea --> Export
+
+    VerifyRegistration --> Review
+    ConfigureSubmission --> SubmissionEligible
+    ManageCompetition --> Eligibility
+    ManageTwibbon --> Twibbon
+
+    %% DATA AND INFRASTRUCTURE
+    Eloquent --> MySQL[("MySQL Database<br/>Users • Competitions • Registrations<br/>Submission Settings • Fields • Answers<br/>Versions • Content")]
+    Services --> FileStorage["File Storage<br/>Bukti Pendaftaran • Karya<br/>Twibbon • Aset Situs"]
+    SaveVersion --> FileStorage
+
+    %% EMAIL QUEUE
+    Pending -. "Notifikasi sesuai event" .-> Queue[("Database Queue")]
+    Approved -. "Email pendaftaran diterima" .-> Queue
+    SaveVersion -. "Email karya dikirim" .-> Queue
+    Queue --> Worker["Queue Worker"]
+    Supervisor["Supervisor<br/>Process Monitor"] --> Worker
+    Worker --> SMTP["Gmail SMTP"]
+    SMTP --> Inbox["Email Peserta/Admin"]
+
+    %% DEPLOYMENT TARGETS
+    subgraph Environments["LINGKUNGAN"]
+        Local["Ubuntu Development<br/>PHP • Composer • MySQL<br/>Node • Vite"]
+        Demo["Railway Demo Sandbox<br/>Repository + DB terpisah<br/>Persistent upload + worker"]
+        Production["Biznet Gio VPS — Target Produksi<br/>Domain • SSL • DB • Storage<br/>Queue Worker • Backup • Monitoring"]
+    end
+
+    Local -. "develop/test" .-> Laravel
+    Demo -. "deploy demo" .-> Laravel
+    Production -. "release produksi" .-> Laravel

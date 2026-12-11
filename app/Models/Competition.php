@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class Competition extends Model
 {
@@ -79,5 +80,49 @@ class Competition extends Model
     public function paymentSetting(): HasOne
     {
         return $this->hasOne(CompetitionPaymentSetting::class);
+    }
+
+    /**
+     * Mengambil seluruh juri yang ditugaskan pada kompetisi ini.
+     * Satu kompetisi dapat memiliki banyak juri.
+     */
+    public function judges(): BelongsToMany
+    {
+        return $this->belongsToMany(Judge::class)
+            ->withTimestamps();
+    }
+
+    /**
+     * Mengambil satu penanggung jawab (PJ) kompetisi.
+     * Setiap kompetisi hanya memiliki satu PJ.
+     */
+    public function personInCharge(): HasOne
+    {
+        return $this->hasOne(CompetitionPersonInCharge::class);
+    }
+
+    /**
+     * Mengambil seluruh riwayat penugasan dan pergantian PJ.
+     */
+    public function personInChargeHistories(): HasMany
+    {
+        return $this->hasMany(CompetitionPersonInChargeHistory::class)
+            ->orderByDesc('changed_at');
+    }
+
+    /**
+     * Mengambil satu konfigurasi Twibbon milik kompetisi ini.
+     */
+    public function twibbonTemplate(): HasOne
+    {
+        return $this->hasOne(TwibbonTemplate::class);
+    }
+
+    /**
+     * Mengambil satu konfigurasi pengumpulan karya.
+     */
+    public function submissionSetting(): HasOne
+    {
+        return $this->hasOne(CompetitionSubmissionSetting::class);
     }
 }

@@ -41,7 +41,9 @@ return [
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
             'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),
-            'after_commit' => false,
+
+            // Job baru diproses setelah transaksi database berhasil commit.
+            'after_commit' => true,
         ],
 
         'beanstalkd' => [

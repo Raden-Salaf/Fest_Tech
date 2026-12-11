@@ -1,0 +1,79 @@
+digraph FESTTECH {
+  graph [rankdir=TB, bgcolor="white", pad="0.25", nodesep="0.35", ranksep="0.55", fontname="DejaVu Sans", label="FEST.TECH — Architecture & Business Flow", labelloc=t, fontsize=22];
+  node [shape=box, style="rounded,filled", fillcolor="#eef6f2", color="#176b52", fontname="DejaVu Sans", fontsize=10, margin="0.16,0.10"];
+  edge [color="#52665e", fontname="DejaVu Sans", fontsize=9, arrowsize=0.7];
+
+  visitor [label="Pengunjung"];
+  participant [label="Peserta"];
+  admin [label="Admin"];
+  public [label="PUBLIC WEBSITE\nHomepage • Festival • Berita\nKompetisi • Sponsor • Panitia", fillcolor="#e4f2eb"];
+  pauth [label="Login / Registrasi Peserta"];
+  aauth [label="Login Admin\nMiddleware: auth + role:admin"];
+  parea [label="PARTICIPANT AREA", fillcolor="#e4f2eb"];
+  aarea [label="ADMIN DASHBOARD", fillcolor="#e4f2eb"];
+  laravel [label="LARAVEL 13 — MONOLITHIC MVC\nRoutes + Middleware → Controllers → Services / Eloquent Models\nBlade Views + Vite Assets", fillcolor="#d8eee3", penwidth=2];
+
+  visitor -> public -> laravel;
+  participant -> pauth -> parea -> laravel;
+  admin -> aauth -> aarea -> laravel;
+
+  subgraph cluster_participant {
+    label="ALUR PESERTA"; color="#8bbba5"; style="rounded"; fontname="DejaVu Sans";
+    browse [label="Pilih Kompetisi"];
+    eligible [shape=diamond, label="Aktif, jadwal valid,\nkuota tersedia?", fillcolor="#fff6dc", color="#b68b2d"];
+    form [label="Isi Form Pendaftaran\nPeserta / Tim + Dokumen"];
+    pending [label="Pendaftaran: pending"];
+    review [shape=diamond, label="Verifikasi Admin", fillcolor="#fff6dc", color="#b68b2d"];
+    approved [label="approved", fillcolor="#e2f4e8"];
+    rejected [label="rejected", fillcolor="#fbe9e7", color="#b65a50"];
+    resubmit [label="Pengajuan Ulang"];
+    submitcheck [shape=diamond, label="Approved + submission\ndibuka?", fillcolor="#fff6dc", color="#b68b2d"];
+    dynamic [label="Form Karya Dinamis\ntext • url • textarea • select\ncheckbox • file"];
+    version [label="Simpan Jawaban + File\nCatat Versi Pengumpulan"];
+    twibbon [label="Gunakan Twibbon\njika memenuhi syarat"];
+    browse -> eligible;
+    eligible -> form [label="Ya"];
+    eligible -> browse [label="Tidak"];
+    form -> pending -> review;
+    review -> approved [label="Disetujui"];
+    review -> rejected [label="Ditolak"];
+    rejected -> resubmit -> pending;
+    approved -> submitcheck;
+    submitcheck -> dynamic [label="Ya"];
+    submitcheck -> approved [label="Belum"];
+    dynamic -> version;
+    approved -> twibbon;
+  }
+  parea -> browse;
+
+  subgraph cluster_admin {
+    label="PENGELOLAAN ADMIN"; color="#8bbba5"; style="rounded"; fontname="DejaVu Sans";
+    comp [label="Kompetisi\nJadwal • Kuota • Tipe"];
+    verify [label="Verifikasi Pendaftaran"];
+    config [label="Submission Settings\nJadwal • Revisi • Field Builder"];
+    content [label="Konten\nBerita • Sponsor • Panitia"];
+    twadmin [label="Pengelolaan Twibbon"];
+    report [label="Pantau Peserta / Karya\nEkspor Data"];
+  }
+  aarea -> comp; aarea -> verify; aarea -> config; aarea -> content; aarea -> twadmin; aarea -> report;
+  verify -> review; comp -> eligible; config -> submitcheck; twadmin -> twibbon;
+
+  db [shape=cylinder, label="MySQL Database\nUsers • Competitions • Registrations\nSubmission Fields / Answers / Versions\nContent & Settings", fillcolor="#e8edf8", color="#506c9b"];
+  storage [shape=folder, label="File Storage\nBukti Pendaftaran • Karya\nTwibbon • Aset Situs", fillcolor="#e8edf8", color="#506c9b"];
+  queue [shape=cylinder, label="Database Queue", fillcolor="#fff2df", color="#b68b2d"];
+  worker [label="Queue Worker\nDikelola Supervisor", fillcolor="#fff2df", color="#b68b2d"];
+  smtp [label="Gmail SMTP"];
+  inbox [label="Email Peserta / Admin"];
+  laravel -> db; laravel -> storage; laravel -> queue;
+  version -> storage;
+  queue -> worker -> smtp -> inbox;
+
+  subgraph cluster_env {
+    label="LINGKUNGAN"; color="#9da9b4"; style="rounded,dashed"; fontname="DejaVu Sans";
+    local [label="Ubuntu Development\nPHP • Composer • MySQL\nNode • Vite"];
+    demo [label="Railway Demo Sandbox\nRepo + DB terpisah\nPersistent Upload + Worker"];
+    prod [label="Biznet Gio VPS — Target Produksi\nDomain • SSL • DB • Storage\nWorker • Backup • Monitoring"];
+    local -> demo [style=dashed, label="deploy demo"];
+    demo -> prod [style=dashed, label="release setelah siap"];
+  }
+}

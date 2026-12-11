@@ -79,7 +79,17 @@ class AuthController extends Controller
         // Regenerasi session setelah login berhasil.
         $request->session()->regenerate();
 
-        // Kembali ke halaman tujuan atau Home dengan notifikasi sukses.
+        // Mengambil pengguna yang berhasil login.
+        $user = Auth::user();
+
+        // Admin selalu diarahkan langsung ke dashboard admin.
+        if ($user->role === 'admin') {
+            return redirect()
+                ->route('admin.dashboard')
+                ->with('success', 'Login berhasil. Selamat datang di dashboard admin!');
+        }
+
+        // Participant tetap mengikuti halaman tujuan atau Home.
         return redirect()
             ->intended(route('home'))
             ->with('success', 'Login berhasil. Selamat datang kembali!');

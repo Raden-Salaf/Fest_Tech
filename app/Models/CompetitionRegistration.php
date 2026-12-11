@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class CompetitionRegistration extends Model
 {
@@ -79,10 +80,18 @@ class CompetitionRegistration extends Model
         return $this->hasMany(CompetitionRegistrationAnswer::class, 'registration_id');
     }
 
-    // Relasi ke seluruh riwayat pengajuan dokumen.
+    // Relasi ke seluruh riwayat pengajuan dokumen pendaftaran.
     public function submissions(): HasMany
     {
         return $this->hasMany(RegistrationSubmission::class, 'registration_id')
             ->orderBy('submission_number');
+    }
+
+    /**
+     * Mengambil satu identitas pengumpulan karya milik pendaftaran.
+     */
+    public function submission(): HasOne
+    {
+        return $this->hasOne(CompetitionSubmission::class, 'registration_id');
     }
 }

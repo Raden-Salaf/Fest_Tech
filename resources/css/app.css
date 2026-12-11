@@ -5,7 +5,151 @@
 @source '../**/*.blade.php';
 @source '../**/*.js';
 
+/*
+|--------------------------------------------------------------------------
+| FEST.TECH — Design System
+|--------------------------------------------------------------------------
+| Identitas visual:
+| - Forest green sebagai warna utama
+| - Emerald sebagai warna aksen
+| - Charcoal sebagai warna gelap
+| - Typography modern dan tegas
+*/
+
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans: 'Instrument Sans', 'Inter', ui-sans-serif, system-ui, sans-serif,
+        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+
+    /* Brand colors */
+    --color-brand: #06251D;
+    --color-brand-dark: #031A14;
+    --color-brand-light: #0B382B;
+
+    /* Accent colors */
+    --color-accent: #10B981;
+    --color-accent-light: #34D399;
+    --color-accent-dark: #059669;
+
+    /* Supporting colors */
+    --color-electric: #38BDF8;
+    --color-highlight: #FBBF24;
+
+    /* Neutral colors */
+    --color-ink: #101A17;
+    --color-muted: #64748B;
+    --color-surface: #F8FAF9;
+    --color-border: #E2E8F0;
+}
+
+/*
+|--------------------------------------------------------------------------
+| Global Base
+|--------------------------------------------------------------------------
+*/
+
+:root {
+    color-scheme: light;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+
+    --page-background: #F8FAF9;
+    --page-foreground: #101A17;
+}
+
+html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 6rem;
+}
+
+body {
+    min-height: 100vh;
+    margin: 0;
+    background-color: var(--page-background);
+    color: var(--page-foreground);
+    font-family: var(--font-sans);
+    line-height: 1.6;
+}
+
+/*
+|--------------------------------------------------------------------------
+| Selection
+|--------------------------------------------------------------------------
+*/
+
+::selection {
+    background-color: #10B981;
+    color: #031A14;
+}
+
+/*
+|--------------------------------------------------------------------------
+| Scrollbar
+|--------------------------------------------------------------------------
+*/
+
+* {
+    scrollbar-width: thin;
+    scrollbar-color: #94A3B8 transparent;
+}
+
+*::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background-color: #94A3B8;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+    background-color: #64748B;
+}
+
+/*
+|--------------------------------------------------------------------------
+| Media Defaults
+|--------------------------------------------------------------------------
+*/
+
+img,
+video,
+svg {
+    display: block;
+    max-width: 100%;
+}
+
+button,
+input,
+textarea,
+select {
+    font: inherit;
+}
+
+/*
+|--------------------------------------------------------------------------
+| Accessibility
+|--------------------------------------------------------------------------
+*/
+
+:focus-visible {
+    outline: 2px solid #10B981;
+    outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }
